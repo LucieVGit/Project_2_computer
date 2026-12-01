@@ -44,13 +44,13 @@ P.confVal  = [1:9 10];
 P.txt.training = ['TRAINING\n\nA fixation cross will appear, then the word "You" or "Other".\n' ...
     '"You": report the number as YOU see it.\n"Other": report the number as the OTHER (the character) sees it.\n\n' ...
     'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
-    'The response screen stays up for 5 seconds.\n' ...
+    'You have 5 seconds to respond from when the image appears.\n' ...
     'On two trials, identify the robot: H = humanoid, N = non-humanoid.\n' ...
     'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start the training.'];
 P.txt.main = ['MAIN EXPERIMENT\n\nSame task. Look carefully at the character each time:\n' ...
     'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
-    'The response screen stays up for 5 seconds.\n' ...
+    'You have 5 seconds to respond from when the image appears.\n' ...
     'Sometimes you will be asked whether it was a humanoid or non-humanoid robot\n(H = humanoid, N = non-humanoid).\n\n' ...
     'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start.'];
@@ -210,26 +210,53 @@ t = ctx.tex.(sprintf('%s_%d', tr.emb, tr.digit));
 Screen('DrawTexture', win, t);
 tImage = Screen('Flip', win);
 
-% 4. prepare the response screen and show it after the timed image
+% 4. prepare the response screen while the image is visible
 Screen('FillRect', win, [0 0 0]);
 DrawFormattedText(win, 'Report the number you saw', 'center', ctx.yc-50, [255 255 255]);
 DrawFormattedText(win, 'F = 6          J = 9', 'center', ctx.yc+30, [255 255 255]);
-DrawFormattedText(win, 'Answer within 5 seconds', 'center', ctx.yc+90, [255 255 255]);
-tAnswer = Screen('Flip', win, tImage + P.imageDuration);
-while GetSecs - tAnswer < P.responseTimeout
+DrawFormattedText(win, 'Respond before timeout', 'center', ctx.yc+90, [255 255 255]);
+imageEnd = tImage + P.imageDuration;
+responseDeadline = tImage + P.responseTimeout;
+
+% Accept responses during the image; hide the prepared prompt if answered early.
+while GetSecs < imageEnd
     [down, secs, kc] = KbCheck;
     if down
         if kc(ctx.esc), error('Aborted by experimenter.'); end
         for k = 1:2
             if kc(KbName(P.keyResp{k}))
-                r.resp = P.respDig(k); r.rt = secs - tAnswer;
+                r.resp = P.respDig(k); r.rt = secs - tImage;
                 r.correct = double(r.resp == correctDigit);
                 break;
             end
         end
-        if ~isnan(r.resp), break; end
+        if ~isnan(r.resp)
+            Screen('FillRect', win, [0 0 0]);
+            break;
+        end
     end
-    WaitSecs(0.01);
+    WaitSecs(0.001);
+end
+
+if isnan(r.resp)
+    Screen('Flip', win, imageEnd);
+    while GetSecs < responseDeadline
+        [down, secs, kc] = KbCheck;
+        if down
+            if kc(ctx.esc), error('Aborted by experimenter.'); end
+            for k = 1:2
+                if kc(KbName(P.keyResp{k}))
+                    r.resp = P.respDig(k); r.rt = secs - tImage;
+                    r.correct = double(r.resp == correctDigit);
+                    break;
+                end
+            end
+            if ~isnan(r.resp), break; end
+        end
+        WaitSecs(0.001);
+    end
+else
+    Screen('Flip', win, imageEnd);
 end
 if isnan(r.resp)
     r.timeout = true;
