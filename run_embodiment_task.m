@@ -23,7 +23,9 @@ end
 P.fixDur       = 0.750;
 P.cueDur       = 0.750;
 P.blankDur     = 0.750;
-P.maxRT        = 3.0;    % image display duration
+P.imageDuration = 3.0;
+P.responseTimeout = 10.0;
+P.confTimeout  = 10.0;
 P.isi          = 0.500;
 P.nCatch       = 5;
 P.nRepPerPersp = 5;      % 5 "You" + 5 "Other" per embodiment
@@ -37,17 +39,16 @@ P.keyResp  = {'f','j'};         % -> digits 6, 9
 P.respDig  = [6 9];
 P.keyCatch = {'h','n'};         % -> humanoid, non-humanoid
 P.catchCat = {'humanoid','nonhumanoid'};
-P.keyConf  = {'1','2','3','4','5','6','7','8','9','0'};
 P.confVal  = [1:9 10];
 
 P.txt.training = ['TRAINING\n\nA fixation cross will appear, then the word "You" or "Other".\n' ...
     '"You": report the number as YOU see it.\n"Other": report the number as the OTHER (the character) sees it.\n\n' ...
-    'Press F for 6, J for 9, as fast as you can while staying accurate.\n' ...
-    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident).\n\n' ...
+    'Press F for 6, J for 9 within 10 seconds, while staying accurate.\n' ...
+    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start the training.'];
 P.txt.main = ['MAIN EXPERIMENT\n\nSame task. Look carefully at the character each time:\n' ...
     'sometimes you will be asked whether it was a humanoid or non-humanoid robot\n(H = humanoid, N = non-humanoid).\n\n' ...
-    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident).\n\n' ...
+    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start.'];
 P.txt.end  = 'Thank you, the experiment is over!';
 
@@ -91,7 +92,7 @@ try
         end
     end
 
-    ctx = struct('win',win,'xc',xc,'yc',yc,'rect',rect,'tex',tex,'esc',escKey);
+    ctx = struct('win',win,'xc',xc,'yc',yc,'tex',tex,'esc',escKey);
 
     % ---- TRAINING ----
     showText(ctx, P.txt.training, spaceKey);
@@ -193,11 +194,15 @@ Screen('Flip', win); WaitSecs(P.blankDur);
 t = ctx.tex.(sprintf('%s_%d', tr.emb, tr.digit));
 Screen('DrawTexture', win, t);
 Screen('Flip', win);
-WaitSecs(P.maxRT);
-tAnswer = Screen('Flip', win);
+WaitSecs(P.imageDuration);
 
-% 5. wait without a time limit for the participant's 6/9 answer
-while true
+% 5. show a separate response screen and allow up to 10 seconds
+KbReleaseWait;
+DrawFormattedText(win, 'Report the number you saw', 'center', ctx.yc-50, [255 255 255]);
+DrawFormattedText(win, 'F = 6          J = 9', 'center', ctx.yc+30, [255 255 255]);
+DrawFormattedText(win, 'Answer within 10 seconds', 'center', ctx.yc+90, [255 255 255]);
+tAnswer = Screen('Flip', win);
+while GetSecs - tAnswer < P.responseTimeout
     [down, secs, kc] = KbCheck;
     if down
         if kc(ctx.esc), error('Aborted by experimenter.'); end
@@ -212,11 +217,18 @@ while true
     end
     WaitSecs(0.01);
 end
-r.confidence = getConfidence(ctx, P);
+if isnan(r.resp)
+    r.timeout = true;
+    r.correct = 0;
+else
+    r.confidence = getConfidence(ctx, P);
+end
 
 % training feedback
 if isTraining && P.trainFeedback
-    if r.correct
+    if r.timeout
+        msg = 'Too slow!';
+    elseif r.correct
         msg = 'Correct';
     else
         msg = 'Incorrect';
@@ -235,8 +247,9 @@ c = struct('resp','','correct',NaN,'rt',NaN,'confidence',NaN);
 KbReleaseWait;
 DrawFormattedText(win, 'What appeared on the screen?', 'center', ctx.yc-60, [255 255 255]);
 DrawFormattedText(win, 'humanoid (H)      non-humanoid (N)', 'center', ctx.yc+40, [255 255 255]);
+DrawFormattedText(win, 'Answer within 10 seconds', 'center', ctx.yc+100, [255 255 255]);
 t0 = Screen('Flip', win);
-while true
+while GetSecs - t0 < P.responseTimeout
     [down, secs, kc] = KbCheck;
     if down
         if kc(ctx.esc), error('Aborted by experimenter.'); end
@@ -251,8 +264,10 @@ while true
     end
     WaitSecs(0.01);
 end
-if isempty(c.resp), c.resp = 'timeout'; c.correct = 0; end
-if ~strcmp(c.resp, 'timeout')
+if isempty(c.resp)
+    c.resp = 'timeout';
+    c.correct = 0;
+else
     c.confidence = getConfidence(ctx, P);
 end
 Screen('Flip', win);
@@ -278,7 +293,7 @@ for k = 1:n
 end
 
 Screen('TextSize', win, 36);
-DrawFormattedText(win, 'How confident are you?', 'center', y0-100, [255 255 255]);
+DrawFormattedText(win, 'How confident are you? (10 seconds)', 'center', y0-100, [255 255 255]);
 DrawFormattedText(win, '1 = not confident', x0, y0+boxH+45, [255 255 255]);
 DrawFormattedText(win, '10 = very confident', x0+totalW-220, y0+boxH+45, [255 255 255]);
 for k = 1:n
@@ -286,7 +301,7 @@ for k = 1:n
     DrawFormattedText(win, num2str(P.confVal(k)), 'center', 'center', [255 255 255], [], [], [], [], [], boxes(k,:));
 end
 t0 = Screen('Flip', win);
-while true
+while GetSecs - t0 < P.confTimeout
     [down, ~, kc] = KbCheck;
     if down && kc(ctx.esc), error('Aborted by experimenter.'); end
 
