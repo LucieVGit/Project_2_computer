@@ -54,9 +54,10 @@ P.txt.end  = 'Thank you, the experiment is over!';
 
 %% ---------------- SUBJECT INFO ----------------
 subj = input('Participant ID: ', 's');
-if ~exist('data','dir'), mkdir('data'); end
-timestamp = char(datetime('now', 'Format', 'yyyyMMdd_HHmm'));
-outFile = fullfile('data', sprintf('sub-%s_%s.csv', subj, timestamp));
+dataDir = fullfile(scriptDir, 'data_exp');
+if ~exist(dataDir, 'dir'), mkdir(dataDir); end
+timestamp = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
+outFile = fullfile(dataDir, sprintf('sub-%s_%s.csv', subj, timestamp));
 rng('shuffle');
 
 %% ---------------- BUILD TRIAL LISTS ----------------
@@ -72,6 +73,7 @@ KbName('UnifyKeyNames');
 Screen('Preference','SkipSyncTests',1);
 escKey = KbName('ESCAPE'); spaceKey = KbName('space');
 results = [];
+writeResults(results, outFile);
 try
     ListenChar(2); HideCursor;
     screen = max(Screen('Screens'));
@@ -99,18 +101,22 @@ try
     for i = 1:numel(trainTrials)
         r = runTrial(ctx, P, trainTrials(i), true);
         results = [results; packResult(subj, 'training', i, trainTrials(i), r)]; %#ok<AGROW>
+        writeResults(results, outFile);
     end
 
     % ---- MAIN ----
     showText(ctx, P.txt.main, spaceKey);
     for i = 1:numel(mainTrials)
         r = runTrial(ctx, P, mainTrials(i), false);
+        results = [results; packResult(subj, 'main', i, mainTrials(i), r)]; %#ok<AGROW>
+        writeResults(results, outFile);
         if mainTrials(i).catch
             c = runCatch(ctx, P, mainTrials(i));
             r.catchResp = c.resp; r.catchCorrect = c.correct;
             r.catchRT = c.rt; r.catchConfidence = c.confidence;
+            results(end) = packResult(subj, 'main', i, mainTrials(i), r);
+            writeResults(results, outFile);
         end
-        results = [results; packResult(subj, 'main', i, mainTrials(i), r)]; %#ok<AGROW>
         % inter-stimulus interval
         Screen('Flip', win); WaitSecs(P.isi);
     end
@@ -119,10 +125,9 @@ try
     cleanup();
 catch ME
     cleanup();
-    if ~isempty(results), writetable(struct2table(results), outFile); end
+    writeResults(results, outFile);
     rethrow(ME);
 end
-writetable(struct2table(results), outFile);
 fprintf('Data saved to %s\n', outFile);
 end
 
@@ -351,6 +356,21 @@ s = struct('subject',subj,'block',block,'trial',idx,'embodiment',tr.emb, ...
     'isCatch',tr.catch,'catchResp',{r.catchResp}, ...
     'catchCorrect',r.catchCorrect,'catchRT',r.catchRT, ...
     'catchConfidence',r.catchConfidence);
+end
+
+function writeResults(results, outFile)
+if isempty(results)
+    names = {'subject','block','trial','embodiment','category','perspective', ...
+        'shownDigit','correctDigit','response','rt','correct','timeout', ...
+        'confidence','isCatch','catchResp','catchCorrect','catchRT','catchConfidence'};
+    types = {'string','string','double','string','string','string', ...
+        'double','double','double','double','double','logical', ...
+        'double','logical','string','double','double','double'};
+    data = table('Size',[0 numel(names)],'VariableTypes',types,'VariableNames',names);
+else
+    data = struct2table(results);
+end
+writetable(data, outFile);
 end
 
 function cleanup()
