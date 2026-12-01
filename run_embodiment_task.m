@@ -127,7 +127,8 @@ end
 
 %% =====================================================================
 function trials = buildTraining(P)
-% 2 robot types x 4 repetitions = 8 trials (2 You + 2 Other per type)
+% 2 robot types x 4 repetitions = 8 trials (2 You + 2 Other per type),
+% plus 2 additional trials to test both embodiment conditions.
 trials = struct('emb',{},'cat',{},'persp',{},'digit',{},'catch',{});
 for f = 1:numel(P.trainFaces)
     persp = [repmat({'You'},1,2), repmat({'Other'},1,2)];
@@ -137,6 +138,10 @@ for f = 1:numel(P.trainFaces)
             'persp',persp{k},'digit',digit(k),'catch',false); %#ok<AGROW>
     end
 end
+trials(end+1) = struct('emb',P.trainFaces{1},'cat',P.category{1}, ...
+    'persp','You','digit',6,'catch',false);
+trials(end+1) = struct('emb',P.trainFaces{2},'cat',P.category{2}, ...
+    'persp','Other','digit',9,'catch',false);
 trials = trials(randperm(numel(trials)));
 end
 
