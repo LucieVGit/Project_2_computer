@@ -21,10 +21,10 @@ if isfolder(stimuliDir)
     P.stimDir = stimuliDir;
 end
 P.fixDur       = 0.750;
-P.cueDur       = 0.750;
-P.blankDur     = 0.750;
-P.imageDuration = 3.0;
-P.responseTimeout = 10.0;
+P.cueDur       = 0.500;
+P.imageDuration = 0.750;
+P.responseTimeout = 5.0;
+P.catchTimeout = 10.0;
 P.confTimeout  = 10.0;
 P.isi          = 0.500;
 P.nCatch       = 5;
@@ -43,11 +43,15 @@ P.confVal  = [1:9 10];
 
 P.txt.training = ['TRAINING\n\nA fixation cross will appear, then the word "You" or "Other".\n' ...
     '"You": report the number as YOU see it.\n"Other": report the number as the OTHER (the character) sees it.\n\n' ...
-    'Press F for 6, J for 9 within 10 seconds, while staying accurate.\n' ...
+    'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
+    'The response screen stays up for 5 seconds.\n' ...
+    'On two trials, identify the robot: H = humanoid, N = non-humanoid.\n' ...
     'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start the training.'];
 P.txt.main = ['MAIN EXPERIMENT\n\nSame task. Look carefully at the character each time:\n' ...
-    'sometimes you will be asked whether it was a humanoid or non-humanoid robot\n(H = humanoid, N = non-humanoid).\n\n' ...
+    'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
+    'The response screen stays up for 5 seconds.\n' ...
+    'Sometimes you will be asked whether it was a humanoid or non-humanoid robot\n(H = humanoid, N = non-humanoid).\n\n' ...
     'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start.'];
 P.txt.end  = 'Thank you, the experiment is over!';
@@ -102,6 +106,14 @@ try
         r = runTrial(ctx, P, trainTrials(i), true);
         results = [results; packResult(subj, 'training', i, trainTrials(i), r)]; %#ok<AGROW>
         writeResults(results, outFile);
+        if trainTrials(i).catch
+            c = runCatch(ctx, P, trainTrials(i));
+            r.catchResp = c.resp; r.catchCorrect = c.correct;
+            r.catchRT = c.rt; r.catchConfidence = c.confidence;
+            results(end) = packResult(subj, 'training', i, trainTrials(i), r);
+            writeResults(results, outFile);
+            Screen('Flip', win); WaitSecs(P.isi);
+        end
     end
 
     % ---- MAIN ----
@@ -145,9 +157,9 @@ for f = 1:numel(P.trainFaces)
     end
 end
 trials(end+1) = struct('emb',P.trainFaces{1},'cat',P.category{1}, ...
-    'persp','You','digit',6,'catch',false);
+    'persp','You','digit',6,'catch',true);
 trials(end+1) = struct('emb',P.trainFaces{2},'cat',P.category{2}, ...
-    'persp','Other','digit',9,'catch',false);
+    'persp','Other','digit',9,'catch',true);
 trials = trials(randperm(numel(trials)));
 end
 
@@ -188,25 +200,22 @@ KbReleaseWait;
 DrawFormattedText(win,'+','center','center',[255 255 255]);
 Screen('Flip', win); WaitSecs(P.fixDur);
 
-% 2. cue "You"/"Other" (750 ms)
+% 2. cue "You"/"Other" (500 ms)
 DrawFormattedText(win, tr.persp, 'center','center',[255 255 255]);
 Screen('Flip', win); WaitSecs(P.cueDur);
 
-% 3. blank (750 ms)
-Screen('Flip', win); WaitSecs(P.blankDur);
-
-% 4. display the stimulus for a fixed duration
+% 3. display the stimulus for a fixed duration
+KbReleaseWait;
 t = ctx.tex.(sprintf('%s_%d', tr.emb, tr.digit));
 Screen('DrawTexture', win, t);
-Screen('Flip', win);
-WaitSecs(P.imageDuration);
+tImage = Screen('Flip', win);
 
-% 5. show a separate response screen and allow up to 10 seconds
-KbReleaseWait;
+% 4. prepare the response screen and show it after the timed image
+Screen('FillRect', win, [0 0 0]);
 DrawFormattedText(win, 'Report the number you saw', 'center', ctx.yc-50, [255 255 255]);
 DrawFormattedText(win, 'F = 6          J = 9', 'center', ctx.yc+30, [255 255 255]);
-DrawFormattedText(win, 'Answer within 10 seconds', 'center', ctx.yc+90, [255 255 255]);
-tAnswer = Screen('Flip', win);
+DrawFormattedText(win, 'Answer within 5 seconds', 'center', ctx.yc+90, [255 255 255]);
+tAnswer = Screen('Flip', win, tImage + P.imageDuration);
 while GetSecs - tAnswer < P.responseTimeout
     [down, secs, kc] = KbCheck;
     if down
@@ -254,7 +263,7 @@ DrawFormattedText(win, 'What appeared on the screen?', 'center', ctx.yc-60, [255
 DrawFormattedText(win, 'humanoid (H)      non-humanoid (N)', 'center', ctx.yc+40, [255 255 255]);
 DrawFormattedText(win, 'Answer within 10 seconds', 'center', ctx.yc+100, [255 255 255]);
 t0 = Screen('Flip', win);
-while GetSecs - t0 < P.responseTimeout
+while GetSecs - t0 < P.catchTimeout
     [down, secs, kc] = KbCheck;
     if down
         if kc(ctx.esc), error('Aborted by experimenter.'); end
@@ -368,7 +377,7 @@ if isempty(results)
         'double','logical','string','double','double','double'};
     data = table('Size',[0 numel(names)],'VariableTypes',types,'VariableNames',names);
 else
-    data = struct2table(results);
+    data = struct2table(results, 'AsArray', true);
 end
 writetable(data, outFile);
 end
