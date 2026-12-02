@@ -39,20 +39,22 @@ P.keyResp  = {'f','j'};         % -> digits 6, 9
 P.respDig  = [6 9];
 P.keyCatch = {'h','n'};         % -> humanoid, non-humanoid
 P.catchCat = {'humanoid','nonhumanoid'};
-P.confVal  = [1:9 10];
+P.confVal    = 1:9;
+P.keyConfTop = {'1!','2@','3#','4$','5%','6^','7&','8*','9('};
+P.keyConfPad = {'1','2','3','4','5','6','7','8','9'};
 
 P.txt.training = ['TRAINING\n\nA fixation cross will appear, then the word "You" or "Other".\n' ...
     '"You": report the number as YOU see it.\n"Other": report the number as the OTHER (the character) sees it.\n\n' ...
     'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
-    'You have 5 seconds to respond from when the image appears.\n' ...
+    'The response screen stays up for 5 seconds.\n' ...
     'On two trials, identify the robot: H = humanoid, N = non-humanoid.\n' ...
-    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
+    'After each answer, rate your confidence from 1 (not confident) to 9 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start the training.'];
 P.txt.main = ['MAIN EXPERIMENT\n\nSame task. Look carefully at the character each time:\n' ...
     'Press F for 6, J for 9 as fast as you can while staying accurate.\n' ...
-    'You have 5 seconds to respond from when the image appears.\n' ...
+    'The response screen stays up for 5 seconds.\n' ...
     'Sometimes you will be asked whether it was a humanoid or non-humanoid robot\n(H = humanoid, N = non-humanoid).\n\n' ...
-    'After each answer, rate your confidence from 1 (not confident) to 10 (very confident) within 10 seconds.\n\n' ...
+    'After each answer, rate your confidence from 1 (not confident) to 9 (very confident) within 10 seconds.\n\n' ...
     'Press SPACE to start.'];
 P.txt.end  = 'Thank you, the experiment is over!';
 
@@ -61,7 +63,7 @@ subj = input('Participant ID: ', 's');
 dataDir = fullfile(scriptDir, 'data_exp');
 if ~exist(dataDir, 'dir'), mkdir(dataDir); end
 timestamp = char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
-outFile = fullfile(dataDir, sprintf('sub-%s_%s.csv', subj, timestamp));
+outFile = fullfile(dataDir, sprintf('sub-%s_%s.xlsx', subj, timestamp));
 rng('shuffle');
 
 %% ---------------- BUILD TRIAL LISTS ----------------
@@ -87,7 +89,7 @@ try
     [xc, yc] = RectCenter(rect);
 
     % preload textures
-    names = [P.embodiments, P.trainFaces];
+    names = unique([P.embodiments, P.trainFaces]);
     tex = struct();
     for n = 1:numel(names)
         for d = [6 9]
@@ -98,7 +100,7 @@ try
         end
     end
 
-    ctx = struct('win',win,'xc',xc,'yc',yc,'tex',tex,'esc',escKey);
+    ctx = struct('win',win,'rect',rect,'xc',xc,'yc',yc,'tex',tex,'esc',escKey);
 
     % ---- TRAINING ----
     showText(ctx, P.txt.training, spaceKey);
@@ -207,56 +209,32 @@ Screen('Flip', win); WaitSecs(P.cueDur);
 % 3. display the stimulus for a fixed duration
 KbReleaseWait;
 t = ctx.tex.(sprintf('%s_%d', tr.emb, tr.digit));
-Screen('DrawTexture', win, t);
+imgRect = Screen('Rect', t);
+scale   = min(RectWidth(ctx.rect)/RectWidth(imgRect), RectHeight(ctx.rect)/RectHeight(imgRect));
+dstRect = CenterRectOnPointd(imgRect * scale, ctx.xc, ctx.yc);
+Screen('DrawTexture', win, t, [], dstRect);
 tImage = Screen('Flip', win);
 
-% 4. prepare the response screen while the image is visible
+% 4. prepare the response screen and show it after the timed image
 Screen('FillRect', win, [0 0 0]);
 DrawFormattedText(win, 'Report the number you saw', 'center', ctx.yc-50, [255 255 255]);
 DrawFormattedText(win, 'F = 6          J = 9', 'center', ctx.yc+30, [255 255 255]);
-DrawFormattedText(win, 'Respond before timeout', 'center', ctx.yc+90, [255 255 255]);
-imageEnd = tImage + P.imageDuration;
-responseDeadline = tImage + P.responseTimeout;
-
-% Accept responses during the image; hide the prepared prompt if answered early.
-while GetSecs < imageEnd
+DrawFormattedText(win, 'Answer within 5 seconds', 'center', ctx.yc+90, [255 255 255]);
+tAnswer = Screen('Flip', win, tImage + P.imageDuration);
+while GetSecs - tAnswer < P.responseTimeout
     [down, secs, kc] = KbCheck;
     if down
         if kc(ctx.esc), error('Aborted by experimenter.'); end
         for k = 1:2
             if kc(KbName(P.keyResp{k}))
-                r.resp = P.respDig(k); r.rt = secs - tImage;
+                r.resp = P.respDig(k); r.rt = secs - tAnswer;
                 r.correct = double(r.resp == correctDigit);
                 break;
             end
         end
-        if ~isnan(r.resp)
-            Screen('FillRect', win, [0 0 0]);
-            break;
-        end
+        if ~isnan(r.resp), break; end
     end
-    WaitSecs(0.001);
-end
-
-if isnan(r.resp)
-    Screen('Flip', win, imageEnd);
-    while GetSecs < responseDeadline
-        [down, secs, kc] = KbCheck;
-        if down
-            if kc(ctx.esc), error('Aborted by experimenter.'); end
-            for k = 1:2
-                if kc(KbName(P.keyResp{k}))
-                    r.resp = P.respDig(k); r.rt = secs - tImage;
-                    r.correct = double(r.resp == correctDigit);
-                    break;
-                end
-            end
-            if ~isnan(r.resp), break; end
-        end
-        WaitSecs(0.001);
-    end
-else
-    Screen('Flip', win, imageEnd);
+    WaitSecs(0.01);
 end
 if isnan(r.resp)
     r.timeout = true;
@@ -317,11 +295,18 @@ end
 function confidence = getConfidence(ctx, P)
 confidence = NaN;
 KbReleaseWait;
-ShowCursor;
 
 win = ctx.win;
 oldTextSize = Screen('TextSize', win);
 n = numel(P.confVal);
+
+% Prepara i keycode (sia riga superiore sia tastierino numerico)
+confKeys = cell(1, n);
+for k = 1:n
+    confKeys{k} = unique([KbName(P.keyConfTop{k}), KbName(P.keyConfPad{k})]);
+end
+
+% Disegna la scala 1-9 a schermo
 gap = 12;
 boxW = 70;
 boxH = 70;
@@ -334,40 +319,33 @@ for k = 1:n
 end
 
 Screen('TextSize', win, 36);
-DrawFormattedText(win, 'How confident are you? (10 seconds)', 'center', y0-100, [255 255 255]);
+DrawFormattedText(win, 'How confident are you? Press 1-9 (10 seconds)', 'center', y0-100, [255 255 255]);
 DrawFormattedText(win, '1 = not confident', x0, y0+boxH+45, [255 255 255]);
-DrawFormattedText(win, '10 = very confident', x0+totalW-220, y0+boxH+45, [255 255 255]);
+DrawFormattedText(win, '9 = very confident', x0+totalW-240, y0+boxH+45, [255 255 255]);
 for k = 1:n
     Screen('FrameRect', win, [255 255 255], boxes(k,:), 3);
     DrawFormattedText(win, num2str(P.confVal(k)), 'center', 'center', [255 255 255], [], [], [], [], [], boxes(k,:));
 end
+
 t0 = Screen('Flip', win);
 while GetSecs - t0 < P.confTimeout
     [down, ~, kc] = KbCheck;
-    if down && kc(ctx.esc), error('Aborted by experimenter.'); end
-
-    [mx, my, buttons] = GetMouse(win);
-    for k = 1:n
-        hovered = mx >= boxes(k,1) && mx <= boxes(k,3) && my >= boxes(k,2) && my <= boxes(k,4);
-        if hovered && any(buttons)
-            confidence = P.confVal(k);
-            break;
+    if down
+        if kc(ctx.esc), error('Aborted by experimenter.'); end
+        for k = 1:n
+            if any(kc(confKeys{k}))
+                confidence = P.confVal(k);
+                break;
+            end
         end
+        if ~isnan(confidence), break; end
     end
-    if ~isnan(confidence), break; end
-    WaitSecs(0.01);
+    WaitSecs(0.005);
 end
+
 KbReleaseWait;
-
-while true
-    [~, ~, buttons] = GetMouse(win);
-    if ~any(buttons), break; end
-    WaitSecs(0.01);
-end
-
 Screen('TextSize', win, oldTextSize);
 Screen('Flip', win);
-HideCursor;
 end
 
 %% =====================================================================
